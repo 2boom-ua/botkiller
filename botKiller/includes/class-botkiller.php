@@ -167,7 +167,7 @@ private function load_search_engine_ips() {
     
     if (false === $this->google_ips) {
         $this->google_ips = $this->fetch_google_ips('cron');
-        set_transient('bot_killer_google_ips_v2', $this->google_ips, WEEK_IN_SECONDS);
+        set_transient('bot_killer_google_ips_v2', $this->google_ips, DAY_IN_SECONDS);
     }
     
     if (false === $this->bing_ips) {
@@ -374,7 +374,7 @@ public function ajax_update_search_engines() {
     $this->google_ips = $this->fetch_google_ips('manual');
     $this->bing_ips = $this->fetch_bing_ips('manual');
     
-    set_transient('bot_killer_google_ips_v2', $this->google_ips, WEEK_IN_SECONDS);
+    set_transient('bot_killer_google_ips_v2', $this->google_ips, DAY_IN_SECONDS);
     set_transient('bot_killer_bing_ips_v2', $this->bing_ips, WEEK_IN_SECONDS);
     
     $new_google_count = count($this->google_ips);
@@ -595,8 +595,9 @@ private function fetch_google_ips($source = 'cron') {
     $ips = [];
     
     $urls = [
-        'https://developers.google.com/static/search/apis/ipranges/googlebot.json',
-        'https://developers.google.com/static/search/apis/ipranges/common-crawlers.json',
+        'https://developers.google.com/static/crawling/ipranges/common-crawlers.json',
+        'https://developers.google.com/static/crawling/ipranges/special-crawlers.json',
+        'https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers.json'
     ];
     
     foreach ($urls as $url) {
@@ -1584,16 +1585,52 @@ if (stripos($user_agent, 'Amazonbot') !== false) {
                 'spoof_risk' => 'medium',
                 'description' => 'DeepSeek bot — requires deepseek.com DNS'
             ],
-            'openai' => [
-                'agents' => ['OAI-SearchBot', 'GPTBot'],
-                'ip_ranges' => $this->get_openai_ip_ranges(),
+            //'openai' => [
+            //    'agents' => ['OAI-SearchBot', 'GPTBot'],
+            //    'ip_ranges' => $this->get_openai_ip_ranges(),
+            //    'asn' => ['8075'],
+            //    'type' => 'hybrid',
+            //    'allow_js' => true,
+            //    'require_verification' => true,
+            //    'require_dns_only' => false,
+            //    'spoof_risk' => 'medium',
+            //    'description' => 'OpenAI crawler — requires official IP ranges or ASN 8075'
+            //],
+            // =============================================
+            // OPENAI BOTS - SAFE MODE (logging only, no blocking)
+            // =============================================
+            'gptbot' => [
+                'agents' => ['GPTBot'],
+                'ip_ranges' => $this->get_gptbot_ip_ranges(),
                 'asn' => ['8075'],
                 'type' => 'hybrid',
                 'allow_js' => true,
                 'require_verification' => true,
                 'require_dns_only' => false,
                 'spoof_risk' => 'medium',
-                'description' => 'OpenAI crawler — requires official IP ranges or ASN 8075'
+                'description' => 'GPTBot — official OpenAI IP ranges (safe mode)',
+            ],
+            'chatgpt_user' => [
+                'agents' => ['ChatGPT-User'],
+                'ip_ranges' => $this->get_chatgpt_user_ip_ranges(),
+                'asn' => ['8075'],
+                'type' => 'hybrid',
+                'allow_js' => true,
+                'require_verification' => true,
+                'require_dns_only' => false,
+                'spoof_risk' => 'medium',
+                'description' => 'ChatGPT-User — official OpenAI IP ranges (safe mode)',
+            ],
+            'oai_searchbot' => [
+                'agents' => ['OAI-SearchBot'],
+                'ip_ranges' => $this->get_oai_searchbot_ip_ranges(),
+                'asn' => ['8075'],
+                'type' => 'hybrid',
+                'allow_js' => true,
+                'require_verification' => true,
+                'require_dns_only' => false,
+                'spoof_risk' => 'medium',
+                'description' => 'OAI-SearchBot — official OpenAI IP ranges (safe mode)',
             ],
             'perplexity' => [
                 'agents' => ['PerplexityBot'],
@@ -2169,56 +2206,110 @@ private function get_facebook_ip_ranges() {
     return $ranges;
 }
 
-    private function get_openai_ip_ranges() {
-        $cache_key = 'bot_killer_openai_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [
-            '23.98.142.176/28', '40.126.27.64/26', '52.177.176.0/27',
-            '52.184.192.0/26', '52.230.24.0/25', '52.233.106.128/25'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
-        return $ranges;
+private function get_gptbot_ip_ranges() {
+    $cache_key = 'bot_killer_gptbot_ips_v3';
+    $fallback = [
+        '132.196.86.0/24', '172.182.202.0/25', '172.182.204.0/24',
+        '172.182.207.0/25', '172.182.214.0/24', '172.182.215.0/24',
+        '20.125.66.80/28', '20.171.206.0/24', '20.171.207.0/24',
+        '4.227.36.0/25', '52.230.152.0/24', '74.7.175.128/25',
+        '74.7.227.0/25', '74.7.227.128/25', '74.7.228.0/25',
+        '74.7.230.0/25', '74.7.241.0/25', '74.7.241.128/25',
+        '74.7.242.0/25', '74.7.243.128/25', '74.7.244.0/25'
+    ];
+    
+    return $this->get_openai_ips_from_json(
+        'https://openai.com/gptbot.json',
+        $cache_key,
+        $fallback
+    );
+}
+
+private function get_chatgpt_user_ip_ranges() {
+    $cache_key = 'bot_killer_chatgpt_user_ips_v3';
+    
+    return $this->get_openai_ips_from_json(
+        'https://openai.com/chatgpt-user.json',
+        $cache_key,
+        []  // no fallback — if fails, empty array
+    );
+}
+
+private function get_oai_searchbot_ip_ranges() {
+    $cache_key = 'bot_killer_oai_searchbot_ips_v3';
+    
+    return $this->get_openai_ips_from_json(
+        'https://openai.com/searchbot.json',
+        $cache_key,
+        []  // no fallback — if fails, empty array
+    );
+}
+
+private function get_openai_ips_from_json($url, $cache_key, $fallback = []) {
+    $data = get_transient($cache_key);
+    if ($data !== false) {
+        return $data;
     }
 
-    private function get_anthropic_ip_ranges() {
-        $cache_key = 'bot_killer_anthropic_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
+    $ranges = [];
+    $body = $this->safe_api_request($url, ['timeout' => 10], 'openai_ips');
+
+    if ($body !== false) {
+        $json = json_decode($body, true);
+        if (isset($json['prefixes']) && is_array($json['prefixes'])) {
+            foreach ($json['prefixes'] as $prefix) {
+                if (isset($prefix['ipv4Prefix'])) {
+                    $ranges[] = $prefix['ipv4Prefix'];
+                }
+                if (isset($prefix['ipv6Prefix'])) {
+                    $ranges[] = $prefix['ipv6Prefix'];
+                }
+            }
         }
-        
-        $ranges = [
-            '3.5.140.0/22', '13.248.96.0/24', '15.197.128.0/20',
-            '18.160.0.0/15', '18.232.0.0/14', '52.46.0.0/18'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
-        return $ranges;
     }
 
-    private function get_telegram_ip_ranges() {
-        $cache_key = 'bot_killer_telegram_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [
-            '91.108.4.0/22', '91.108.8.0/21', '91.108.16.0/21',
-            '91.108.56.0/22', '149.154.160.0/20', '185.76.40.0/22'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    if (empty($ranges) && !empty($fallback)) {
+        $ranges = $fallback;
+        $this->log_json('SYSTEM', "OpenAI IP fetch failed for {$url} - using fallback", 'system', 'log-default');
+    }
+
+    set_transient($cache_key, $ranges, DAY_IN_SECONDS);
+    return $ranges;
+}
+
+private function get_anthropic_ip_ranges() {
+    $cache_key = 'bot_killer_anthropic_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
+    
+    $ranges = [
+        '3.5.140.0/22', '13.248.96.0/24', '15.197.128.0/20',
+        '18.160.0.0/15', '18.232.0.0/14', '52.46.0.0/18'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
+
+private function get_telegram_ip_ranges() {
+    $cache_key = 'bot_killer_telegram_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
+        return $ranges;
+    }
+    
+    $ranges = [
+        '91.108.4.0/22', '91.108.8.0/21', '91.108.16.0/21',
+        '91.108.56.0/22', '149.154.160.0/20', '185.76.40.0/22'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
 private function get_perplexity_ip_ranges() {
     $cache_key = 'bot_killer_perplexity_ips';
@@ -2261,201 +2352,201 @@ private function get_perplexity_ip_ranges() {
     return $ranges;
 }
 
-    private function get_duckduckgo_ip_ranges() {
-        $cache_key = 'bot_killer_duckduckgo_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [];
-        
-        $response = wp_remote_get('https://duckduckgo.com/duckduckbot.json', [
-            'timeout' => 10,
-            'user-agent' => 'Bot Killer WordPress Plugin/' . BOTKILLER_VERSION
-        ]);
-        
-        if (!is_wp_error($response) && wp_remote_retrieve_response_code($response) === 200) {
-            $data = json_decode(wp_remote_retrieve_body($response), true);
-            if (isset($data['addresses']) && is_array($data['addresses'])) {
-                $ranges = $data['addresses'];
-            }
-        }
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+private function get_duckduckgo_ip_ranges() {
+    $cache_key = 'bot_killer_duckduckgo_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
-
-    private function get_linkedin_ip_ranges() {
-        $cache_key = 'bot_killer_linkedin_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
+    
+    $ranges = [];
+    
+    $response = wp_remote_get('https://duckduckgo.com/duckduckbot.json', [
+        'timeout' => 10,
+        'user-agent' => 'Bot Killer WordPress Plugin/' . BOTKILLER_VERSION
+    ]);
+    
+    if (!is_wp_error($response) && wp_remote_retrieve_response_code($response) === 200) {
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        if (isset($data['addresses']) && is_array($data['addresses'])) {
+            $ranges = $data['addresses'];
         }
-        
-        $ranges = [
-            '13.107.8.0/24', '13.107.12.0/24', '13.107.42.0/24',
-            '13.107.44.0/24', '13.107.64.0/24', '13.107.96.0/24',
-            '13.107.128.0/24', '13.107.136.0/24', '13.107.160.0/24',
-            '13.107.192.0/24', '13.107.224.0/24', '40.126.0.0/18'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    }
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
+
+private function get_linkedin_ip_ranges() {
+    $cache_key = 'bot_killer_linkedin_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
+    
+    $ranges = [
+        '13.107.8.0/24', '13.107.12.0/24', '13.107.42.0/24',
+        '13.107.44.0/24', '13.107.64.0/24', '13.107.96.0/24',
+        '13.107.128.0/24', '13.107.136.0/24', '13.107.160.0/24',
+        '13.107.192.0/24', '13.107.224.0/24', '40.126.0.0/18'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
-    private function get_pinterest_ip_ranges() {
-        $cache_key = 'bot_killer_pinterest_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [
-            '54.236.1.0/24', '54.236.2.0/23', '54.236.4.0/22',
-            '54.236.8.0/21', '54.236.16.0/20', '54.236.32.0/19'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+private function get_pinterest_ip_ranges() {
+    $cache_key = 'bot_killer_pinterest_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
+    
+    $ranges = [
+        '54.236.1.0/24', '54.236.2.0/23', '54.236.4.0/22',
+        '54.236.8.0/21', '54.236.16.0/20', '54.236.32.0/19'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
-    private function get_twitter_ip_ranges() {
-        $cache_key = 'bot_killer_twitter_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [
-            '199.16.156.0/22', '199.59.148.0/22', '199.96.56.0/21',
-            '202.160.128.0/22', '209.237.192.0/19'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+private function get_twitter_ip_ranges() {
+    $cache_key = 'bot_killer_twitter_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
+    
+    $ranges = [
+        '199.16.156.0/22', '199.59.148.0/22', '199.96.56.0/21',
+        '202.160.128.0/22', '209.237.192.0/19'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
-    private function get_discord_ip_ranges() {
-        $cache_key = 'bot_killer_discord_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [
-            '35.215.0.0/16', '35.220.0.0/16', '35.221.0.0/16',
-            '35.236.0.0/16', '35.242.0.0/16', '35.247.0.0/16'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+private function get_discord_ip_ranges() {
+    $cache_key = 'bot_killer_discord_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
+    
+    $ranges = [
+        '35.215.0.0/16', '35.220.0.0/16', '35.221.0.0/16',
+        '35.236.0.0/16', '35.242.0.0/16', '35.247.0.0/16'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
-    private function get_slack_ip_ranges() {
-        $cache_key = 'bot_killer_slack_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [
-            '34.80.0.0/15', '34.96.0.0/14', '34.120.0.0/16',
-            '35.186.0.0/16', '35.188.0.0/15', '35.192.0.0/14'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+private function get_slack_ip_ranges() {
+    $cache_key = 'bot_killer_slack_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
+    
+    $ranges = [
+        '34.80.0.0/15', '34.96.0.0/14', '34.120.0.0/16',
+        '35.186.0.0/16', '35.188.0.0/15', '35.192.0.0/14'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
-    private function get_baidu_ip_ranges() {
-        $cache_key = 'bot_killer_baidu_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [
-            '14.215.0.0/16', '116.179.0.0/16', '119.63.0.0/16',
-            '123.125.0.0/16', '180.76.0.0/16', '220.181.0.0/16'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+private function get_baidu_ip_ranges() {
+    $cache_key = 'bot_killer_baidu_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
+    
+    $ranges = [
+        '14.215.0.0/16', '116.179.0.0/16', '119.63.0.0/16',
+        '123.125.0.0/16', '180.76.0.0/16', '220.181.0.0/16'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
-    private function get_yandex_ip_ranges() {
-        $cache_key = 'bot_killer_yandex_ips';
-        $ranges = get_transient($cache_key);
-        
-        if ($ranges !== false) {
-            return $ranges;
-        }
-        
-        $ranges = [
-            '37.9.64.0/18', '77.88.0.0/18', '93.158.128.0/18',
-            '95.108.128.0/17', '141.8.128.0/18', '213.180.192.0/19'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+private function get_yandex_ip_ranges() {
+    $cache_key = 'bot_killer_yandex_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
         return $ranges;
     }
+    
+    $ranges = [
+        '37.9.64.0/18', '77.88.0.0/18', '93.158.128.0/18',
+        '95.108.128.0/17', '141.8.128.0/18', '213.180.192.0/19'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
-    private function get_ccbot_ip_ranges() {
-        $cache_key = 'bot_killer_ccbot_ips';
-        $ranges = get_transient($cache_key);
-        if ($ranges !== false) return $ranges;
-        
-        $response = wp_remote_get('https://index.commoncrawl.org/ccbot.json');
-        if (!is_wp_error($response) && wp_remote_retrieve_response_code($response) === 200) {
-            $data = json_decode(wp_remote_retrieve_body($response), true);
-            if (isset($data['addresses'])) {
-                set_transient($cache_key, $data['addresses'], WEEK_IN_SECONDS);
-                return $data['addresses'];
-            }
+private function get_ccbot_ip_ranges() {
+    $cache_key = 'bot_killer_ccbot_ips';
+    $ranges = get_transient($cache_key);
+    if ($ranges !== false) return $ranges;
+    
+    $response = wp_remote_get('https://index.commoncrawl.org/ccbot.json');
+    if (!is_wp_error($response) && wp_remote_retrieve_response_code($response) === 200) {
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        if (isset($data['addresses'])) {
+            set_transient($cache_key, $data['addresses'], WEEK_IN_SECONDS);
+            return $data['addresses'];
         }
-        return [];
     }
+    return [];
+}
 
-    private function get_amazonbot_ip_ranges() {
-        $cache_key = 'bot_killer_amazonbot_ips';
-        $ranges = get_transient($cache_key);
-        if ($ranges !== false) return $ranges;
-        
-        $response = wp_remote_get('https://developer.amazon.com/amazonbot/ip-addresses.json');
-        if (!is_wp_error($response) && wp_remote_retrieve_response_code($response) === 200) {
-            $data = json_decode(wp_remote_retrieve_body($response), true);
-            if (isset($data['ip_prefixes'])) {
-                set_transient($cache_key, $data['ip_prefixes'], WEEK_IN_SECONDS);
-                return $data['ip_prefixes'];
-            }
+private function get_amazonbot_ip_ranges() {
+    $cache_key = 'bot_killer_amazonbot_ips';
+    $ranges = get_transient($cache_key);
+    if ($ranges !== false) return $ranges;
+    
+    $response = wp_remote_get('https://developer.amazon.com/amazonbot/ip-addresses.json');
+    if (!is_wp_error($response) && wp_remote_retrieve_response_code($response) === 200) {
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        if (isset($data['ip_prefixes'])) {
+            set_transient($cache_key, $data['ip_prefixes'], WEEK_IN_SECONDS);
+            return $data['ip_prefixes'];
         }
-        return [];
     }
+    return [];
+}
 
-    private function get_applebot_ip_ranges() {
-        $cache_key = 'bot_killer_applebot_ips';
-        $ranges = get_transient($cache_key);
-        if ($ranges !== false) return $ranges;
-        
-        $ranges = [
-            '17.0.0.0/8', '163.1.0.0/16', '208.50.0.0/16',
-            '209.85.0.0/16', '192.35.50.0/24', '192.35.51.0/24',
-            '192.35.52.0/24', '192.35.53.0/24', '192.35.54.0/24',
-            '192.35.55.0/24', '192.35.56.0/24', '192.35.57.0/24',
-            '192.35.58.0/24', '192.35.59.0/24'
-        ];
-        
-        set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
-        return $ranges;
-    }
+private function get_applebot_ip_ranges() {
+    $cache_key = 'bot_killer_applebot_ips';
+    $ranges = get_transient($cache_key);
+    if ($ranges !== false) return $ranges;
+    
+    $ranges = [
+        '17.0.0.0/8', '163.1.0.0/16', '208.50.0.0/16',
+        '209.85.0.0/16', '192.35.50.0/24', '192.35.51.0/24',
+        '192.35.52.0/24', '192.35.53.0/24', '192.35.54.0/24',
+        '192.35.55.0/24', '192.35.56.0/24', '192.35.57.0/24',
+        '192.35.58.0/24', '192.35.59.0/24'
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
 
 private function get_bytespider_ip_ranges() {
     $cache_key = 'bot_killer_bytespider_ips';
@@ -2479,14 +2570,14 @@ private function get_bytespider_ip_ranges() {
     return $ranges;
 }
 
-    private function get_youbot_ip_ranges() {
-        $cache_key = 'bot_killer_youbot_ips';
-        $ranges = get_transient($cache_key);
-        if ($ranges !== false) return $ranges;
-        
-        set_transient($cache_key, [], WEEK_IN_SECONDS);
-        return [];
-    }
+private function get_youbot_ip_ranges() {
+    $cache_key = 'bot_killer_youbot_ips';
+    $ranges = get_transient($cache_key);
+    if ($ranges !== false) return $ranges;
+    
+    set_transient($cache_key, [], WEEK_IN_SECONDS);
+    return [];
+}
 
 public function update_all_bot_ip_ranges($source = 'cron') {
     if ($source === 'manual') {
@@ -2501,8 +2592,13 @@ public function update_all_bot_ip_ranges($source = 'cron') {
     // Google & Bing
     $this->google_ips = $this->fetch_google_ips($source);
     $this->bing_ips = $this->fetch_bing_ips($source);
-    set_transient('bot_killer_google_ips_v2', $this->google_ips, WEEK_IN_SECONDS);
+    set_transient('bot_killer_google_ips_v2', $this->google_ips, DAY_IN_SECONDS);
     set_transient('bot_killer_bing_ips_v2', $this->bing_ips, WEEK_IN_SECONDS);
+    
+    // OpenAI bots - safe mode
+    $this->get_gptbot_ip_ranges();
+    $this->get_chatgpt_user_ip_ranges();
+    $this->get_oai_searchbot_ip_ranges();
     
     // Perplexity Bot
     delete_transient('bot_killer_perplexity_ips');
@@ -2510,10 +2606,9 @@ public function update_all_bot_ip_ranges($source = 'cron') {
     
     // Existing methods
     $this->get_facebook_ip_ranges();
-    $this->get_openai_ip_ranges();
+
     $this->get_anthropic_ip_ranges();
     $this->get_telegram_ip_ranges();
-    //$this->get_perplexity_ip_ranges();
     $this->get_duckduckgo_ip_ranges();
     $this->get_linkedin_ip_ranges();
     $this->get_pinterest_ip_ranges();
@@ -2603,40 +2698,40 @@ public function update_tor_exit_nodes($source = 'cron') {
     return false;
 }
 
-    private function is_tor_exit_node($ip) {
-        $tor_ips = get_transient('bot_killer_tor_nodes');
-        if (false === $tor_ips) {
-            return false;
-        }
-
-        return is_array($tor_ips) && in_array($ip, $tor_ips);
+private function is_tor_exit_node($ip) {
+    $tor_ips = get_transient('bot_killer_tor_nodes');
+    if (false === $tor_ips) {
+        return false;
     }
 
-    private function check_rate_limit($ip, $endpoint) {
-        $key = 'bot_killer_rate_' . md5($ip . '_' . $endpoint);
-        $data = get_transient($key);
-        $current_time = time();
-        $window = 60;
-        $limit = 10;
-        
-        if ($data === false) {
-            $data = ['count' => 1, 'time' => $current_time];
-            set_transient($key, $data, $window);
-            return true;
-        }
-        
-        if ($current_time - $data['time'] > $window) {
-            $data = ['count' => 1, 'time' => $current_time];
-            set_transient($key, $data, $window);
-            return true;
-        }
-        
-        if ($data['count'] >= $limit) return false;
-        
-        $data['count']++;
+    return is_array($tor_ips) && in_array($ip, $tor_ips);
+}
+
+private function check_rate_limit($ip, $endpoint) {
+    $key = 'bot_killer_rate_' . md5($ip . '_' . $endpoint);
+    $data = get_transient($key);
+    $current_time = time();
+    $window = 60;
+    $limit = 10;
+    
+    if ($data === false) {
+        $data = ['count' => 1, 'time' => $current_time];
         set_transient($key, $data, $window);
         return true;
     }
+    
+    if ($current_time - $data['time'] > $window) {
+        $data = ['count' => 1, 'time' => $current_time];
+        set_transient($key, $data, $window);
+        return true;
+    }
+    
+    if ($data['count'] >= $limit) return false;
+    
+    $data['count']++;
+    set_transient($key, $data, $window);
+    return true;
+}
 
 private function get_geo_location($ip) {
     if (get_option('bot_killer_disable_geoip', 0)) return null;
@@ -2702,50 +2797,50 @@ private function get_asn_for_ip($ip) {
 }
 
 
-    private function get_ip() {
-        $ip = $_SERVER['REMOTE_ADDR'];
+private function get_ip() {
+    $ip = $_SERVER['REMOTE_ADDR'];
+    
+    if (isset($_SERVER['HTTP_CF_CONNECTING_IP']) && !empty($this->cloudflare_ips)) {
+        $proxy_ip = $_SERVER['REMOTE_ADDR'];
+        $is_cloudflare = false;
         
-        if (isset($_SERVER['HTTP_CF_CONNECTING_IP']) && !empty($this->cloudflare_ips)) {
-            $proxy_ip = $_SERVER['REMOTE_ADDR'];
-            $is_cloudflare = false;
-            
-            foreach ($this->cloudflare_ips['v4'] as $range) {
+        foreach ($this->cloudflare_ips['v4'] as $range) {
+            if ($this->ip_in_range($proxy_ip, $range)) { 
+                $is_cloudflare = true; 
+                break; 
+            }
+        }
+        
+        if (!$is_cloudflare) {
+            foreach ($this->cloudflare_ips['v6'] as $range) {
                 if ($this->ip_in_range($proxy_ip, $range)) { 
                     $is_cloudflare = true; 
                     break; 
                 }
             }
-            
-            if (!$is_cloudflare) {
-                foreach ($this->cloudflare_ips['v6'] as $range) {
-                    if ($this->ip_in_range($proxy_ip, $range)) { 
-                        $is_cloudflare = true; 
-                        break; 
-                    }
-                }
-            }
-            
-            if ($is_cloudflare) {
-                $ip = $_SERVER['HTTP_CF_CONNECTING_IP'];
-                set_transient('bot_killer_cf_' . md5($ip), true, 3600);
-                return $ip;
-            }
         }
         
-        if (isset($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            $ips = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
-            $forwarded_ip = trim($ips[0]);
-            if (filter_var($forwarded_ip, FILTER_VALIDATE_IP)) {
-                return $forwarded_ip;
-            }
+        if ($is_cloudflare) {
+            $ip = $_SERVER['HTTP_CF_CONNECTING_IP'];
+            set_transient('bot_killer_cf_' . md5($ip), true, 3600);
+            return $ip;
         }
-        
-        if (isset($_SERVER['HTTP_TRUE_CLIENT_IP']) && filter_var($_SERVER['HTTP_TRUE_CLIENT_IP'], FILTER_VALIDATE_IP)) {
-            return $_SERVER['HTTP_TRUE_CLIENT_IP'];
-        }
-        
-        return $ip;
     }
+    
+    if (isset($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+        $ips = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
+        $forwarded_ip = trim($ips[0]);
+        if (filter_var($forwarded_ip, FILTER_VALIDATE_IP)) {
+            return $forwarded_ip;
+        }
+    }
+    
+    if (isset($_SERVER['HTTP_TRUE_CLIENT_IP']) && filter_var($_SERVER['HTTP_TRUE_CLIENT_IP'], FILTER_VALIDATE_IP)) {
+        return $_SERVER['HTTP_TRUE_CLIENT_IP'];
+    }
+    
+    return $ip;
+}
 
 private function ip_in_range($ip, $range) {
     $range = trim($range);
@@ -2840,18 +2935,18 @@ private function get_cached_blocklist() {
     return $cached;
 }
 
-    private function is_ip_in_custom_whitelist($ip) {
-        $blocklist = $this->get_cached_blocklist();
-        $custom_whites = $blocklist['whitelist'];
-        
-        foreach ($custom_whites as $white) {
-            $white = trim($white);
-            if (strpos($white, '#') === 0) continue;
-            if (empty($white)) continue;
-            if ($this->ip_in_range($ip, $white)) return true;
-        }
-        return false;
+private function is_ip_in_custom_whitelist($ip) {
+    $blocklist = $this->get_cached_blocklist();
+    $custom_whites = $blocklist['whitelist'];
+    
+    foreach ($custom_whites as $white) {
+        $white = trim($white);
+        if (strpos($white, '#') === 0) continue;
+        if (empty($white)) continue;
+        if ($this->ip_in_range($ip, $white)) return true;
     }
+    return false;
+}
 
 private function is_ip_in_custom_blocklist($ip) {
     static $recursion_guard = false;
@@ -2955,104 +3050,104 @@ private function remove_block_meta($ip) {
     }
 }
 
-    private function is_prefetch_request() {
-        $prefetch_headers = array(
-            'HTTP_X_PURPOSE' => array('preview', 'prefetch'), 
-            'HTTP_X_MOZ' => 'prefetch', 
-            'HTTP_X_FB_HTTP_ENGINE' => 'Liger', 
-            'HTTP_USER_AGENT' => array('prefetch', 'crawler', 'bot')
-        );
-        
-        foreach ($prefetch_headers as $header => $values) {
-            if (isset($_SERVER[$header])) {
-                if (is_array($values)) {
-                    foreach ($values as $value) {
-                        if (stripos($_SERVER[$header], $value) !== false) return true;
-                    }
-                } else {
-                    if (stripos($_SERVER[$header], $values) !== false) return true;
+private function is_prefetch_request() {
+    $prefetch_headers = array(
+        'HTTP_X_PURPOSE' => array('preview', 'prefetch'), 
+        'HTTP_X_MOZ' => 'prefetch', 
+        'HTTP_X_FB_HTTP_ENGINE' => 'Liger', 
+        'HTTP_USER_AGENT' => array('prefetch', 'crawler', 'bot')
+    );
+    
+    foreach ($prefetch_headers as $header => $values) {
+        if (isset($_SERVER[$header])) {
+            if (is_array($values)) {
+                foreach ($values as $value) {
+                    if (stripos($_SERVER[$header], $value) !== false) return true;
                 }
+            } else {
+                if (stripos($_SERVER[$header], $values) !== false) return true;
             }
         }
-        return false;
     }
+    return false;
+}
 
-    private function set_timezone() {
-        $offset = $this->timezone_offset;
-        if (preg_match('/^([+-])(\d{2}):(\d{2})$/', $offset, $matches)) {
-            $sign = $matches[1] === '+' ? 1 : -1;
-            $hours = intval($matches[2]);
-            $minutes = intval($matches[3]);
-            $total_seconds = $sign * ($hours * 3600 + $minutes * 60);
-            $timezone_name = timezone_name_from_abbr('', $total_seconds, 0);
-            if ($timezone_name) {
-                $this->timezone = new DateTimeZone($timezone_name);
-                return;
-            }
-            $this->timezone = new DateTimeZone($offset);
+private function set_timezone() {
+    $offset = $this->timezone_offset;
+    if (preg_match('/^([+-])(\d{2}):(\d{2})$/', $offset, $matches)) {
+        $sign = $matches[1] === '+' ? 1 : -1;
+        $hours = intval($matches[2]);
+        $minutes = intval($matches[3]);
+        $total_seconds = $sign * ($hours * 3600 + $minutes * 60);
+        $timezone_name = timezone_name_from_abbr('', $total_seconds, 0);
+        if ($timezone_name) {
+            $this->timezone = new DateTimeZone($timezone_name);
             return;
         }
-        $this->timezone = new DateTimeZone('Europe/Helsinki');
+        $this->timezone = new DateTimeZone($offset);
+        return;
     }
+    $this->timezone = new DateTimeZone('Europe/Helsinki');
+}
 
-    private function get_current_time() {
-        $now = new DateTime('now', $this->timezone);
-        return $now->format('Y-m-d H:i:s');
+private function get_current_time() {
+    $now = new DateTime('now', $this->timezone);
+    return $now->format('Y-m-d H:i:s');
+}
+
+private function rotate_log_if_needed() {
+    if (!file_exists($this->log_file)) return;
+    
+    $size = filesize($this->log_file);
+    if ($size > $this->max_log_size) {
+        $backup = $this->log_file . '.' . date('Y-m-d-H-i-s');
+        if (rename($this->log_file, $backup)) {
+            if (is_writable($backup)) {
+                chmod($backup, 0644);
+            }
+            $current_time = $this->get_current_time();
+            $header = "=== " . __('LOG ROTATED', 'bot-killer') . " at {$current_time} (" . __('previous log', 'bot-killer') . ": " . basename($backup) . ") ===\n================================================\n";
+            file_put_contents($this->log_file, $header, LOCK_EX);
+            if (is_writable($this->log_file)) {
+                chmod($this->log_file, 0644);
+            }
+            $this->cleanup_old_logs();
+        }
     }
+}
 
-    private function rotate_log_if_needed() {
-        if (!file_exists($this->log_file)) return;
-        
-        $size = filesize($this->log_file);
-        if ($size > $this->max_log_size) {
-            $backup = $this->log_file . '.' . date('Y-m-d-H-i-s');
-            if (rename($this->log_file, $backup)) {
-                if (is_writable($backup)) {
-                    chmod($backup, 0644);
-                }
-                $current_time = $this->get_current_time();
-                $header = "=== " . __('LOG ROTATED', 'bot-killer') . " at {$current_time} (" . __('previous log', 'bot-killer') . ": " . basename($backup) . ") ===\n================================================\n";
-                file_put_contents($this->log_file, $header, LOCK_EX);
-                if (is_writable($this->log_file)) {
-                    chmod($this->log_file, 0644);
-                }
-                $this->cleanup_old_logs();
+private function cleanup_old_logs() {
+    $pattern = $this->log_file . '.*';
+    $logs = glob($pattern);
+    if (count($logs) > 5) {
+        usort($logs, function($a, $b) { return filemtime($a) - filemtime($b); });
+        $to_delete = array_slice($logs, 0, count($logs) - 5);
+        foreach ($to_delete as $log) {
+            if (file_exists($log)) {
+                unlink($log);
             }
         }
     }
+}
 
-    private function cleanup_old_logs() {
-        $pattern = $this->log_file . '.*';
-        $logs = glob($pattern);
-        if (count($logs) > 5) {
-            usort($logs, function($a, $b) { return filemtime($a) - filemtime($b); });
-            $to_delete = array_slice($logs, 0, count($logs) - 5);
-            foreach ($to_delete as $log) {
-                if (file_exists($log)) {
-                    unlink($log);
-                }
+public function create_files() {
+    $files = [
+        $this->log_file => "",
+        $this->custom_block_file => "# " . __('Add IP ranges to block (one per line)', 'bot-killer') . "\n# " . __('Examples', 'bot-killer') . ":\n# 192.168.1.1\n# 10.0.0.0/24\n# 172.16.0.0-172.31.255.255\n# 2001:db8::/32\n",
+        $this->custom_white_file => "# " . __('Add IP ranges to whitelist (one per line)', 'bot-killer') . "\n# " . __('Examples', 'bot-killer') . ":\n# 192.168.1.1\n# 10.0.0.0/24\n# 172.16.0.0-172.31.255.255\n# 2001:db8::/32\n#\n# " . __('Note: Whitelist bypasses all blocking rules', 'bot-killer') . "\n",
+        $this->block_meta_file => wp_json_encode([]),
+        $this->block_file => ""
+    ];
+    
+    foreach ($files as $file => $content) {
+        if (!file_exists($file)) {
+            file_put_contents($file, $content, LOCK_EX);
+            if (is_writable($file)) {
+                chmod($file, 0644);
             }
         }
     }
-
-    public function create_files() {
-        $files = [
-            $this->log_file => "",
-            $this->custom_block_file => "# " . __('Add IP ranges to block (one per line)', 'bot-killer') . "\n# " . __('Examples', 'bot-killer') . ":\n# 192.168.1.1\n# 10.0.0.0/24\n# 172.16.0.0-172.31.255.255\n# 2001:db8::/32\n",
-            $this->custom_white_file => "# " . __('Add IP ranges to whitelist (one per line)', 'bot-killer') . "\n# " . __('Examples', 'bot-killer') . ":\n# 192.168.1.1\n# 10.0.0.0/24\n# 172.16.0.0-172.31.255.255\n# 2001:db8::/32\n#\n# " . __('Note: Whitelist bypasses all blocking rules', 'bot-killer') . "\n",
-            $this->block_meta_file => wp_json_encode([]),
-            $this->block_file => ""
-        ];
-        
-        foreach ($files as $file => $content) {
-            if (!file_exists($file)) {
-                file_put_contents($file, $content, LOCK_EX);
-                if (is_writable($file)) {
-                    chmod($file, 0644);
-                }
-            }
-        }
-    }
+}
 
 private function is_ip_blocked($ip) {
     // ========== CHECK IF IP IS CURRENTLY BEING BLOCKED ==========
@@ -3269,25 +3364,25 @@ public function check_if_blocked() {
     }
 }
 
-    public function add_no_js_check() {
-        if (is_admin() || is_user_logged_in()) return;
-        
-        $ip = $this->get_ip();
-        $user_agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
-        
-        $cart_bot = $this->get_cart_interacting_bot($ip, $user_agent);
-        if ($cart_bot) {
-            return;
-        }
-        
-        $block_browser = get_option('bot_killer_block_browser_integrity', 1);
-        
-        if (!$block_browser) return;
-        
-        if ($this->is_ip_in_custom_whitelist($ip)) return;
-        
-        echo '<noscript><div style="padding: 20px; text-align: center; background: #ffebee; border: 2px solid #f44336; margin: 20px; border-radius: 8px;"><p style="font-size: 16px; margin-bottom: 15px;">⚠️ ' . __('JavaScript, cookies, and referer headers are required for this site.', 'bot-killer') . '</p><a href="?bot_killer_no_js=1" style="background: #f44336; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px; display: inline-block;">' . __('Continue (not recommended)', 'bot-killer') . '</a></div></noscript>';
+public function add_no_js_check() {
+    if (is_admin() || is_user_logged_in()) return;
+    
+    $ip = $this->get_ip();
+    $user_agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
+    
+    $cart_bot = $this->get_cart_interacting_bot($ip, $user_agent);
+    if ($cart_bot) {
+        return;
     }
+    
+    $block_browser = get_option('bot_killer_block_browser_integrity', 1);
+    
+    if (!$block_browser) return;
+    
+    if ($this->is_ip_in_custom_whitelist($ip)) return;
+    
+    echo '<noscript><div style="padding: 20px; text-align: center; background: #ffebee; border: 2px solid #f44336; margin: 20px; border-radius: 8px;"><p style="font-size: 16px; margin-bottom: 15px;">⚠️ ' . __('JavaScript, cookies, and referer headers are required for this site.', 'bot-killer') . '</p><a href="?bot_killer_no_js=1" style="background: #f44336; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px; display: inline-block;">' . __('Continue (not recommended)', 'bot-killer') . '</a></div></noscript>';
+}
 
 private function is_headless_browser($user_agent) {
     // Don't block Google PageRenderer
@@ -3375,76 +3470,76 @@ public function handle_js_detection() {
     wp_send_json_success('js_detected');
 }
 
-    private function check_custom_rules($ip, $product_id, $count, $time_span, $time_str, $product_info) {
-        $custom_rules_enabled = get_option('bot_killer_custom_rules_enabled', 0);
-        if (!$custom_rules_enabled) {
-            return true;
-        }
+private function check_custom_rules($ip, $product_id, $count, $time_span, $time_str, $product_info) {
+    $custom_rules_enabled = get_option('bot_killer_custom_rules_enabled', 0);
+    if (!$custom_rules_enabled) {
+        return true;
+    }
+    
+    $custom_rules = get_option('bot_killer_custom_rules', '');
+    if (empty($custom_rules)) {
+        return true;
+    }
+    
+    $rules = explode("\n", $custom_rules);
+    
+    $unique_products_key = 'bot_killer_unique_products_' . md5($ip);
+    $unique_products_data = get_transient($unique_products_key);
+    $unique_count = 0;
+    $current_time = time();
+    
+    if ($unique_products_data && isset($unique_products_data['products'])) {
+        $unique_products_data['products'] = array_filter(
+            $unique_products_data['products'],
+            function($time) use ($current_time) {
+                return ($current_time - $time) < 3600;
+            }
+        );
+        $unique_count = count($unique_products_data['products']);
+        set_transient($unique_products_key, $unique_products_data, 3600);
+    }
+    
+    foreach ($rules as $rule) {
+        $rule = trim($rule);
+        if (empty($rule) || strpos($rule, '#') === 0) continue;
         
-        $custom_rules = get_option('bot_killer_custom_rules', '');
-        if (empty($custom_rules)) {
-            return true;
-        }
+        $parts = explode(',', $rule);
+        $parts = array_map('trim', $parts);
         
-        $rules = explode("\n", $custom_rules);
-        
-        $unique_products_key = 'bot_killer_unique_products_' . md5($ip);
-        $unique_products_data = get_transient($unique_products_key);
-        $unique_count = 0;
-        $current_time = time();
-        
-        if ($unique_products_data && isset($unique_products_data['products'])) {
-            $unique_products_data['products'] = array_filter(
-                $unique_products_data['products'],
-                function($time) use ($current_time) {
-                    return ($current_time - $time) < 3600;
-                }
-            );
-            $unique_count = count($unique_products_data['products']);
-            set_transient($unique_products_key, $unique_products_data, 3600);
-        }
-        
-        foreach ($rules as $rule) {
-            $rule = trim($rule);
-            if (empty($rule) || strpos($rule, '#') === 0) continue;
+        if (count($parts) >= 2) {
+            $custom_attempts = intval($parts[0]);
+            $custom_seconds = intval($parts[1]);
+            $custom_type = isset($parts[2]) ? intval($parts[2]) : 2;
             
-            $parts = explode(',', $rule);
-            $parts = array_map('trim', $parts);
+            $type_matched = false;
+            $actual_count = 0;
             
-            if (count($parts) >= 2) {
-                $custom_attempts = intval($parts[0]);
-                $custom_seconds = intval($parts[1]);
-                $custom_type = isset($parts[2]) ? intval($parts[2]) : 2;
-                
-                $type_matched = false;
-                $actual_count = 0;
-                
-                switch ($custom_type) {
-                    case 0:
-                        if ($count >= $custom_attempts) {
-                            $type_matched = true;
-                            $actual_count = $count;
-                        }
-                        break;
-                        
-                    case 1:
-                        if ($unique_count >= $custom_attempts) {
-                            $type_matched = true;
-                            $actual_count = $unique_count;
-                        }
-                        break;
-                        
-                    case 2:
-                        if ($count >= $custom_attempts) {
-                            $type_matched = true;
-                            $actual_count = $count;
-                        }
-                        break;
-                }
-                
-                if ($type_matched && $time_span < $custom_seconds) {
-                    $type_text = $this->get_custom_rule_type_text($custom_type);
-                    $this->block_ip($ip, sprintf(
+            switch ($custom_type) {
+                case 0:
+                    if ($count >= $custom_attempts) {
+                        $type_matched = true;
+                        $actual_count = $count;
+                    }
+                    break;
+                    
+                case 1:
+                    if ($unique_count >= $custom_attempts) {
+                        $type_matched = true;
+                        $actual_count = $unique_count;
+                    }
+                    break;
+                    
+                case 2:
+                    if ($count >= $custom_attempts) {
+                        $type_matched = true;
+                        $actual_count = $count;
+                    }
+                    break;
+            }
+            
+            if ($type_matched && $time_span < $custom_seconds) {
+                $type_text = $this->get_custom_rule_type_text($custom_type);
+                $this->block_ip($ip, sprintf(
     "custom rule (%s): %d %s in %ds (actual: %d in %s)",
     $type_text,
     $custom_attempts,
@@ -3453,26 +3548,26 @@ public function handle_js_detection() {
     $actual_count,
     $time_str
 ) . " - " . $product_info, null, 'custom_rule_match', 'custom_rule');
-                    
-                    wc_add_notice(__('Access Denied - Too many attempts'), 'error');
-                    return false;
-                }
+                
+                wc_add_notice(__('Access Denied - Too many attempts'), 'error');
+                return false;
             }
         }
-        
-        return true;
     }
+    
+    return true;
+}
 
-    private function get_custom_rule_type_text($type) {
-        switch ($type) {
-            case 0:
-                return 'same product';
-            case 1:
-                return 'different products';
-            default:
-                return 'any products';
-        }
+private function get_custom_rule_type_text($type) {
+    switch ($type) {
+        case 0:
+            return 'same product';
+        case 1:
+            return 'different products';
+        default:
+            return 'any products';
     }
+}
 
 private function get_custom_blocklist_once() {
     // Force load custom blocklist into cache
@@ -3999,12 +4094,18 @@ if (!$cart_bot) {
     // SINGLE LOG ENTRY using your existing log_bot_detection method
     if ($cart_bot) {
         $this->log_bot_detection($ip, $cart_bot, $user_agent, $verification_method);
+
+        if (in_array($cart_bot, ['gptbot', 'chatgpt_user', 'oai_searchbot'])) {
+            $this->log_json($ip, "OPENAI BOT DETECTED: " . strtoupper($cart_bot) . " - logging only, no block", 'bot_detected', 'log-cart-bot');
+            return $passed;
+        }
         
         // Block social/hybrid bots on cart actions
         $social_hybrid_bots = ['facebook', 'whatsapp', 'linkedin', 'pinterest', 'twitter', 
-                               'discord', 'slack', 'telegram', 'microsoftpreview', 'tiktok', 
-                               'openai', 'anthropic', 'perplexity', 'gemini', 'google_ai', 
-                               'bytespider', 'mistral', 'grok', 'deepseek', 'qwen', 'metaai'];
+                       'discord', 'slack', 'telegram', 'microsoftpreview', 'tiktok', 
+                       'anthropic', 'perplexity', 'gemini', 'google_ai', 
+                       'bytespider', 'mistral', 'grok', 'deepseek', 'qwen', 'metaai',
+                       'gptbot', 'chatgpt_user', 'oai_searchbot'];
         
         if (in_array($cart_bot, $social_hybrid_bots)) {
             $this->log_json($ip, "BOT ABUSE: " . strtoupper($cart_bot) . " spoof - cart manipulation detected", 'spoof', 'log-spoof-attempt');
@@ -4422,12 +4523,12 @@ public function cleanup_expired_blocks() {
     // ===========================================
 }
 
-    public function deactivate() {
-        wp_clear_scheduled_hook('bot_killer_cleanup_expired_blocks');
-        wp_clear_scheduled_hook('bot_killer_update_cloudflare_ips');
-        wp_clear_scheduled_hook('bot_killer_update_bot_ips');
-        wp_clear_scheduled_hook('bot_killer_update_tor_nodes');
-    }
+public function deactivate() {
+    wp_clear_scheduled_hook('bot_killer_cleanup_expired_blocks');
+    wp_clear_scheduled_hook('bot_killer_update_cloudflare_ips');
+    wp_clear_scheduled_hook('bot_killer_update_bot_ips');
+    wp_clear_scheduled_hook('bot_killer_update_tor_nodes');
+}
 
 public function register_settings() {
     $settings = [
@@ -4553,92 +4654,92 @@ public function sanitize_custom_rules($value) {
     return implode("\n", $clean_lines);
 }
     
-    public function sanitize_asn_list($value) {
-        if (is_string($value) && strpos($value, '[') === 0) {
-            $decoded = json_decode($value, true);
-            if (is_array($decoded)) {
-                $value = $decoded;
-            }
+public function sanitize_asn_list($value) {
+    if (is_string($value) && strpos($value, '[') === 0) {
+        $decoded = json_decode($value, true);
+        if (is_array($decoded)) {
+            $value = $decoded;
         }
-        
-        if (is_array($value)) {
-            $clean_asns = [];
-            foreach ($value as $asn) {
-                $clean_asn = preg_replace('/[^0-9]/', '', $asn);
-                if (!empty($clean_asn) && is_numeric($clean_asn) && $clean_asn > 0 && $clean_asn < 1000000) {
-                    $clean_asns[] = $clean_asn;
-                }
-            }
-            return $clean_asns;
-        }
-        
-        if (empty($value)) {
-            return [];
-        }
-        
-        $lines = explode("\n", $value);
+    }
+    
+    if (is_array($value)) {
         $clean_asns = [];
-        
-        foreach ($lines as $line) {
-            $line = trim($line);
-            if (empty($line)) continue;
-            
-            if (strpos($line, '#') !== false) {
-                $line = trim(substr($line, 0, strpos($line, '#')));
-                if (empty($line)) continue;
-            }
-            
-            $asn = preg_replace('/[^0-9]/', '', $line);
-            
-            if (!empty($asn) && is_numeric($asn) && $asn > 0 && $asn < 1000000) {
-                $clean_asns[] = $asn;
+        foreach ($value as $asn) {
+            $clean_asn = preg_replace('/[^0-9]/', '', $asn);
+            if (!empty($clean_asn) && is_numeric($clean_asn) && $clean_asn > 0 && $clean_asn < 1000000) {
+                $clean_asns[] = $clean_asn;
             }
         }
-        
         return $clean_asns;
     }
-
-    public function sanitize_countries($countries) {
-        if (!is_array($countries)) return array();
-        return array_map('sanitize_text_field', $countries);
+    
+    if (empty($value)) {
+        return [];
     }
-
-    public function sanitize_timezone($value) {
-        if (preg_match('/^[+-]\d{2}:\d{2}$/', $value)) return $value;
-        return '+02:00';
-    }
-
-    public function sanitize_unblock_hours($value) {
-        $value = intval($value);
-        if ($value < 1) return 24;
-        if ($value > 720) return 720;
-        return $value;
-    }
-
-    public function sanitize_max_log_size($value) {
-        $value = intval($value);
-        if ($value < 1) $value = 10;
-        if ($value > 1000) $value = 1000;
-        return $value;
-    }
-
-    public function admin_notices() {
-        settings_errors('bot_killer_settings');
+    
+    $lines = explode("\n", $value);
+    $clean_asns = [];
+    
+    foreach ($lines as $line) {
+        $line = trim($line);
+        if (empty($line)) continue;
         
-        if (empty($this->google_ips) || empty($this->bing_ips)) {
-            echo '<div class="notice notice-warning"><p>' . __('Bot Killer: Could not fetch search engine IP ranges. Using fallback lists which may be outdated.', 'bot-killer') . '</p></div>';
+        if (strpos($line, '#') !== false) {
+            $line = trim(substr($line, 0, strpos($line, '#')));
+            if (empty($line)) continue;
         }
         
-        if (empty($this->cloudflare_ips['v4']) && empty($this->cloudflare_ips['v6'])) {
-            echo '<div class="notice notice-warning"><p>' . __('Bot Killer: Cloudflare IPs not loaded. Proxy detection may not work correctly until cron updates them.', 'bot-killer') . '</p></div>';
-        }
+        $asn = preg_replace('/[^0-9]/', '', $line);
         
-        if (!file_exists($this->upload_dir) || !is_writable($this->upload_dir)) {
-            echo '<div class="notice notice-error"><p>' . __('Bot Killer: Upload directory is not writable. Please check permissions.', 'bot-killer') . '</p></div>';
+        if (!empty($asn) && is_numeric($asn) && $asn > 0 && $asn < 1000000) {
+            $clean_asns[] = $asn;
         }
-        
-        //echo '<div class="notice notice-info"><p>🔒 ' . __('Bot Killer: IP addresses are logged for security purposes. External API calls are made to ip-api.com (GeoIP) and Cloudflare (IP ranges).', 'bot-killer') . '</p></div>';
     }
+    
+    return $clean_asns;
+}
+
+public function sanitize_countries($countries) {
+    if (!is_array($countries)) return array();
+    return array_map('sanitize_text_field', $countries);
+}
+
+public function sanitize_timezone($value) {
+    if (preg_match('/^[+-]\d{2}:\d{2}$/', $value)) return $value;
+    return '+02:00';
+}
+
+public function sanitize_unblock_hours($value) {
+    $value = intval($value);
+    if ($value < 1) return 24;
+    if ($value > 720) return 720;
+    return $value;
+}
+
+public function sanitize_max_log_size($value) {
+    $value = intval($value);
+    if ($value < 1) $value = 10;
+    if ($value > 1000) $value = 1000;
+    return $value;
+}
+
+public function admin_notices() {
+    settings_errors('bot_killer_settings');
+    
+    if (empty($this->google_ips) || empty($this->bing_ips)) {
+        echo '<div class="notice notice-warning"><p>' . __('Bot Killer: Could not fetch search engine IP ranges. Using fallback lists which may be outdated.', 'bot-killer') . '</p></div>';
+    }
+    
+    if (empty($this->cloudflare_ips['v4']) && empty($this->cloudflare_ips['v6'])) {
+        echo '<div class="notice notice-warning"><p>' . __('Bot Killer: Cloudflare IPs not loaded. Proxy detection may not work correctly until cron updates them.', 'bot-killer') . '</p></div>';
+    }
+    
+    if (!file_exists($this->upload_dir) || !is_writable($this->upload_dir)) {
+        echo '<div class="notice notice-error"><p>' . __('Bot Killer: Upload directory is not writable. Please check permissions.', 'bot-killer') . '</p></div>';
+    }
+    
+    //echo '<div class="notice notice-info"><p>🔒 ' . __('Bot Killer: IP addresses are logged for security purposes. External API calls are made to ip-api.com (GeoIP) and Cloudflare (IP ranges).', 'bot-killer') . '</p></div>';
+}
 
 public function admin_menu() {
     add_menu_page(
@@ -5062,6 +5163,7 @@ if (isset($_POST['unblock_ip']) && check_admin_referer('unblock_action')) {
     $block_browser_integrity = get_option('bot_killer_block_browser_integrity', 1);
     $block_headless = get_option('bot_killer_block_headless', 1);
     $block_tor = get_option('bot_killer_block_tor', 1);
+    $block_unknown = get_option('bot_killer_block_unknown_country', 0);
     
     $block_ips = file_exists($this->custom_block_file) ? file_get_contents($this->custom_block_file) : '';
     $white_ips = file_exists($this->custom_white_file) ? file_get_contents($this->custom_white_file) : '';
@@ -5094,13 +5196,13 @@ if (isset($_POST['unblock_ip']) && check_admin_referer('unblock_action')) {
     include BOTKILLER_PLUGIN_DIR . 'includes/views/admin-dashboard.php';
 }
 
-    public function maybe_cleanup_expired_blocks() {
-        $last_cleanup = get_option('bot_killer_last_cleanup', 0);
-        if (time() - $last_cleanup > 3600) {
-            $this->cleanup_expired_blocks();
-            update_option('bot_killer_last_cleanup', time());
-        }
+public function maybe_cleanup_expired_blocks() {
+    $last_cleanup = get_option('bot_killer_last_cleanup', 0);
+    if (time() - $last_cleanup > 3600) {
+        $this->cleanup_expired_blocks();
+        update_option('bot_killer_last_cleanup', time());
     }
+}
     
 /**
  * Check if IP is rotating User-Agent too frequently
@@ -5730,6 +5832,29 @@ public function track_cart_item_quantity_update($cart_item_key, $quantity, $old_
     // ========== CHECK AUTO-BLOCKED ==========
     if ($this->is_ip_blocked($ip)) {
         $this->log_json($ip, "BLOCKED - IP in auto-blocked list", 'blocked', 'log-blocked');
+        return;
+    }
+    
+    // ========== CHECK FOR BOTS ==========
+    $user_agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
+    $cart_bot = $this->get_cart_interacting_bot($ip, $user_agent);
+    
+    if ($cart_bot) {
+        // Social/hybrid bots - block
+        $social_hybrid_bots = ['facebook', 'whatsapp', 'linkedin', 'pinterest', 'twitter', 
+                       'discord', 'slack', 'telegram', 'microsoftpreview', 'tiktok', 
+                       'anthropic', 'perplexity', 'gemini', 'google_ai', 
+                       'bytespider', 'mistral', 'grok', 'deepseek', 'qwen', 'metaai',
+                       'gptbot', 'chatgpt_user', 'oai_searchbot'];
+        
+        if (in_array($cart_bot, $social_hybrid_bots)) {
+            $this->log_json($ip, "BOT ABUSE: " . strtoupper($cart_bot) . " - cart update detected", 'spoof', 'log-spoof-attempt');
+            $this->block_ip($ip, "BOT ABUSE: " . strtoupper($cart_bot) . " cart update", $cart_bot, 'bot_abuse_detected', 'spoof_bot');
+            return;
+        }
+        
+        // Strict bots (Google, Bing) - allow
+        $this->log_bot_detection($ip, $cart_bot, $user_agent, 'detected_in_update');
         return;
     }
     
