@@ -858,77 +858,6 @@ if ($this->is_multi_bot_ua($user_agent)) {
     return false;
 }
 
-// =============================================
-// CHATGPT-USER - MONITORING ONLY (NO BLOCKING)
-// Behavioral analysis for AI referral traffic
-// =============================================
-if (stripos($user_agent, 'ChatGPT-User') !== false && 
-    stripos($user_agent, 'GPTBot') === false && 
-    stripos($user_agent, 'OAI-SearchBot') === false) {
-    
-    $has_js = get_transient('bot_killer_js_detected_' . md5($ip));
-    $has_cookies = !empty($_COOKIE);
-    $is_post = ($_SERVER['REQUEST_METHOD'] === 'POST');
-    
-    // Verified: has JS proof or cookies
-    if ($has_js || $has_cookies) {
-        if ($log_ai_user && !get_transient('bot_killer_chatgpt_logged_' . md5($ip))) {
-            $this->log_json($ip, "AI USER: ChatGPT-User - verified (JS/cookies)", 'user_detected', 'log-cart-user');
-            set_transient('bot_killer_chatgpt_logged_' . md5($ip), true, 3600);
-        }
-        return false;
-    }
-    
-    // Unverified: scoring (base +2 for no JS/cookies)
-    $score = 2;
-    
-    // POST without verification = high risk
-    if ($is_post) {
-        $score += 3;
-    }
-    
-    // Burst detection (3+ requests in 2 seconds)
-    $burst_key = 'bot_killer_chatgpt_burst_' . md5($ip);
-    $burst_times = get_transient($burst_key) ?: [];
-    $current_time = time();
-    $burst_times[] = $current_time;
-    $burst_times = array_filter($burst_times, fn($t) => ($current_time - $t) <= 2);
-    set_transient($burst_key, $burst_times, 2);
-    
-    if (count($burst_times) >= 3) {
-        $score += 3;
-    }
-    
-    // Rate tracking (60s window)
-    $rate_key = 'bot_killer_chatgpt_user_rate_' . md5($ip);
-    $attempts = (int) get_transient($rate_key) + 1;
-    set_transient($rate_key, $attempts, 60);
-    
-    // HIGH RISK: Log threshold exceeded (still allows - monitoring only)
-    if ($score >= 5 || $attempts > 5) {
-        $method_text = $is_post ? 'POST' : 'GET';
-        if ($log_ai_user) {
-            $this->log_json($ip, "AI USER: ChatGPT-User - FLAGGED HIGH [MONITOR] (score: {$score}, requests: {$attempts}/60s, burst: " . count($burst_times) . "/2s, method: {$method_text})", 'suspicious', 'log-cart-user');
-        }
-        return false;
-    }
-    
-    // Grace period: low risk first requests (silent)
-    if ($attempts <= 2 && $score < 3) {
-        return false;
-    }
-    
-    // MODERATE: Log once per hour
-    $log_key = 'bot_killer_chatgpt_flagged_' . md5($ip);
-    if ($log_ai_user && !get_transient($log_key)) {
-        $method_text = $is_post ? 'POST' : 'GET';
-        $this->log_json($ip, "AI USER: ChatGPT-User - flagged [MONITOR] (score: {$score}, requests: {$attempts}/60s, method: {$method_text})", 'suspicious', 'log-cart-user');
-        set_transient($log_key, true, 3600);
-    }
-    
-    return false;
-}
-
 // Perplexity AI user - with IP verification and rate limiting
 if (stripos($user_agent, 'Perplexity-User') !== false && stripos($user_agent, 'PerplexityBot') === false) {
     
@@ -1036,7 +965,7 @@ if (stripos($user_agent, 'Claude-User') !== false && stripos($user_agent, 'bot')
     
     if (!$ip_valid) {
         $asn_info = $this->get_asn_for_ip($ip);
-        if ($asn_info && $asn_info['asn'] === '399358') {
+        if ($asn_info && (string) $asn_info['asn'] === '399358') {
             $ip_valid = true;
         }
     }
@@ -1116,8 +1045,8 @@ if (stripos($user_agent, 'Telegram') !== false && stripos($user_agent, 'Telegram
         
         $is_ddg_asn = false;
         $asn_info = $this->get_asn_for_ip($ip);
-        $asn = $asn_info ? $asn_info['asn'] : null;
-        if ($asn && in_array($asn, ['42729', '8075'])) {
+        $asn = $asn_info ? (string) $asn_info['asn'] : null;
+        if ($asn && in_array($asn, ['42729', '8075'], true)) {
             $is_ddg_asn = true;
         }
         
@@ -1168,9 +1097,9 @@ if (stripos($user_agent, 'Telegram') !== false && stripos($user_agent, 'Telegram
         
         // Fallback: перевірка ASN
         $asn_info = $this->get_asn_for_ip($ip);
-        $asn = $asn_info ? $asn_info['asn'] : null;
+        $asn = $asn_info ? (string) $asn_info['asn'] : null;
         
-        if ($asn && in_array($asn, ['396982', '45102', '16509'])) {
+        if ($asn && in_array($asn, ['396982', '45102', '16509'], true)) {
             $this->log_json($ip, "TIKTOK bot - allowed (ASN: {$asn})", 'bot_detected', 'log-cart-bot');
             return false;
         }
@@ -1257,7 +1186,7 @@ $is_ipv6 = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);
 if ((stripos($user_agent, 'facebookexternalhit') !== false || stripos($user_agent, 'Facebot') !== false) && !$is_allowed_multi) {
 
     $asn_info = $this->get_asn_for_ip($ip);
-    $asn = $asn_info ? $asn_info['asn'] : null;
+    $asn = $asn_info ? (string) $asn_info['asn'] : null;
     $asn_text = $asn ? " (ASN: {$asn})" : '';
     
     $meta_asn = ['32934', '63293'];
@@ -1265,24 +1194,22 @@ if ((stripos($user_agent, 'facebookexternalhit') !== false || stripos($user_agen
     
     $is_mobile = $this->is_mobile_browser($user_agent);
     
-    // For IPv6: check IP ranges first
-    if ($is_ipv6) {
-        $facebook_ranges = $this->get_facebook_ip_ranges();
-        $ip_valid = false;
-        foreach ($facebook_ranges as $range) {
-            if ($this->ip_in_range($ip, $range)) {
-                $ip_valid = true;
-                break;
-            }
-        }
-        
-        if ($ip_valid) {
-            $this->log_json($ip, "FACEBOOK crawler - verified (IPv6 range)", 'bot_detected', 'log-cart-bot');
-            return 'facebook';
+    // IP ranges check — для IPv4 І IPv6
+    $facebook_ranges = $this->get_facebook_ip_ranges();
+    $ip_valid = false;
+    foreach ($facebook_ranges as $range) {
+        if ($this->ip_in_range($ip, $range)) {
+            $ip_valid = true;
+            break;
         }
     }
     
-    // IPv4 and IPv6 fallback: check ASN
+    if ($ip_valid) {
+        $this->log_json($ip, "FACEBOOK crawler - verified (IP range)", 'bot_detected', 'log-cart-bot');
+        return 'facebook';
+    }
+    
+    // ASN fallback (strict comparison тепер коректний)
     if ($asn && in_array($asn, $meta_asn, true)) {
         // VERIFIED: Meta ASN
         $this->log_json($ip, "FACEBOOK crawler - verified (Meta ASN: {$asn})", 'bot_detected', 'log-cart-bot');
@@ -1585,52 +1512,20 @@ if (stripos($user_agent, 'Amazonbot') !== false) {
                 'spoof_risk' => 'medium',
                 'description' => 'DeepSeek bot — requires deepseek.com DNS'
             ],
-            //'openai' => [
-            //    'agents' => ['OAI-SearchBot', 'GPTBot'],
-            //    'ip_ranges' => $this->get_openai_ip_ranges(),
-            //    'asn' => ['8075'],
-            //    'type' => 'hybrid',
-            //    'allow_js' => true,
-            //    'require_verification' => true,
-            //    'require_dns_only' => false,
-            //    'spoof_risk' => 'medium',
-            //    'description' => 'OpenAI crawler — requires official IP ranges or ASN 8075'
-            //],
-            // =============================================
-            // OPENAI BOTS - SAFE MODE (logging only, no blocking)
-            // =============================================
-            'gptbot' => [
-                'agents' => ['GPTBot'],
-                'ip_ranges' => $this->get_gptbot_ip_ranges(),
+            'openai' => [
+                'agents' => ['OAI-SearchBot', 'GPTBot', 'ChatGPT-User'],
+                'ip_ranges' => array_merge(
+                    $this->get_gptbot_ip_ranges(),
+                    $this->get_chatgpt_user_ip_ranges(),
+                    $this->get_oai_searchbot_ip_ranges()
+                ),
                 'asn' => ['8075'],
                 'type' => 'hybrid',
                 'allow_js' => true,
                 'require_verification' => true,
                 'require_dns_only' => false,
                 'spoof_risk' => 'medium',
-                'description' => 'GPTBot — official OpenAI IP ranges (safe mode)',
-            ],
-            'chatgpt_user' => [
-                'agents' => ['ChatGPT-User'],
-                'ip_ranges' => $this->get_chatgpt_user_ip_ranges(),
-                'asn' => ['8075'],
-                'type' => 'hybrid',
-                'allow_js' => true,
-                'require_verification' => true,
-                'require_dns_only' => false,
-                'spoof_risk' => 'medium',
-                'description' => 'ChatGPT-User — official OpenAI IP ranges (safe mode)',
-            ],
-            'oai_searchbot' => [
-                'agents' => ['OAI-SearchBot'],
-                'ip_ranges' => $this->get_oai_searchbot_ip_ranges(),
-                'asn' => ['8075'],
-                'type' => 'hybrid',
-                'allow_js' => true,
-                'require_verification' => true,
-                'require_dns_only' => false,
-                'spoof_risk' => 'medium',
-                'description' => 'OAI-SearchBot — official OpenAI IP ranges (safe mode)',
+                'description' => 'OpenAI crawler — requires official IP ranges or ASN 8075'
             ],
             'perplexity' => [
                 'agents' => ['PerplexityBot'],
@@ -1835,7 +1730,7 @@ if (isset($bot_data['dns']) && !empty($bot_data['dns'])) {
             // ========== ASN verification ==========
             if (isset($bot_data['asn']) && !empty($bot_data['asn'])) {
                 $asn_info = $this->get_asn_for_ip($ip);
-                if ($asn_info && isset($asn_info['asn']) && in_array($asn_info['asn'], $bot_data['asn'])) {
+                if ($asn_info && isset($asn_info['asn']) && in_array((string) $asn_info['asn'], $bot_data['asn'], true)) {
                     $asn_passed = true;
                 }
             }
@@ -2158,19 +2053,21 @@ private function log_bot_detection($ip, $bot_name, $agent, $method) {
 }
 
 private function get_facebook_ip_ranges() {
-    $cache_key = 'bot_killer_facebook_ips';
+    $cache_key = 'bot_killer_facebook_ips_v2';
     $ranges = get_transient($cache_key);
     
     if ($ranges !== false) {
         return $ranges;
     }
     
-    // Статичний список Facebook IP ranges (з офіційної документації Meta)
+    // Статичний список Facebook/Meta IP ranges
+    // Джерело: https://developers.facebook.com/docs/sharing/webmasters/crawler
     $ranges = [
-        // IPv4 Facebook
+        // IPv4 Facebook / Meta
         '31.13.24.0/21',
         '31.13.64.0/18',
         '45.64.40.0/22',
+        '57.141.0.0/16',      // Meta (додано — покриває 57.141.x.x)
         '66.220.144.0/20',
         '69.63.176.0/20',
         '69.63.176.0/21',
@@ -2188,7 +2085,7 @@ private function get_facebook_ip_ranges() {
         '185.60.216.0/22',
         '185.89.216.0/22',
         '204.15.20.0/22',
-        // IPv6 Facebook
+        // IPv6 Facebook / Meta
         '2a03:2880::/32',
         '2a03:2800::/32',
         '2a03:2880:fffe::/48',
@@ -2200,6 +2097,48 @@ private function get_facebook_ip_ranges() {
         '2401:db00::/32',
         '2803:6080::/32',
         '2c0f:f248::/32',
+    ];
+    
+    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+    return $ranges;
+}
+
+private function get_openai_ip_ranges() {
+    $cache_key = 'bot_killer_openai_ips';
+    $ranges = get_transient($cache_key);
+    
+    if ($ranges !== false) {
+        return $ranges;
+    }
+    
+    // ============================================================
+    // FALLBACK LIST
+    // - https://openai.com/gptbot.json
+    // - https://openai.com/chatgpt-user.json
+    // - https://openai.com/searchbot.json
+    // ============================================================
+    $ranges = [
+        '4.227.36.0/25',
+        '20.125.66.80/28',
+        '20.171.206.0/24',
+        '20.171.207.0/24',
+        '52.230.152.0/24',
+        '74.7.175.128/25',
+        '74.7.227.0/25',
+        '74.7.227.128/25',
+        '74.7.228.0/25',
+        '74.7.230.0/25',
+        '74.7.241.0/25',
+        '74.7.241.128/25',
+        '74.7.242.0/25',
+        '74.7.243.128/25',
+        '74.7.244.0/25',
+        '132.196.86.0/24',
+        '172.182.202.0/25',
+        '172.182.204.0/24',
+        '172.182.207.0/25',
+        '172.182.214.0/24',
+        '172.182.215.0/24',
     ];
     
     set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
@@ -2276,21 +2215,60 @@ private function get_openai_ips_from_json($url, $cache_key, $fallback = []) {
     set_transient($cache_key, $ranges, DAY_IN_SECONDS);
     return $ranges;
 }
-
 private function get_anthropic_ip_ranges() {
-    $cache_key = 'bot_killer_anthropic_ips';
-    $ranges = get_transient($cache_key);
-    
-    if ($ranges !== false) {
-        return $ranges;
+    $cache_key = 'bot_killer_anthropic_ips_v2';
+    $data = get_transient($cache_key);
+    if ($data !== false) {
+        return $data;
     }
-    
-    $ranges = [
-        '3.5.140.0/22', '13.248.96.0/24', '15.197.128.0/20',
-        '18.160.0.0/15', '18.232.0.0/14', '52.46.0.0/18'
-    ];
-    
-    set_transient($cache_key, $ranges, WEEK_IN_SECONDS);
+
+    $ranges = [];
+    $creation_time = '';
+    $body = $this->safe_api_request('https://claude.com/crawling/bots.json', ['timeout' => 10], 'anthropic_ips');
+
+    if ($body !== false) {
+        $json = json_decode($body, true);
+        if (isset($json['prefixes']) && is_array($json['prefixes'])) {
+            foreach ($json['prefixes'] as $prefix) {
+                if (isset($prefix['ipv4Prefix'])) {
+                    $ranges[] = $prefix['ipv4Prefix'];
+                }
+                if (isset($prefix['ipv6Prefix'])) {
+                    $ranges[] = $prefix['ipv6Prefix'];
+                }
+            }
+            $creation_time = $json['creationTime'] ?? '';
+        }
+    }
+
+    // Fallback якщо завантаження не вдалося
+    if (empty($ranges)) {
+        $ranges = [
+            '216.73.216.0/22',
+            '34.162.230.222/32',
+            '34.162.244.71/32',
+            '34.162.191.81/32',
+            '34.150.241.79/32',
+            '34.85.172.162/32',
+            '35.245.175.129/32',
+            '34.182.222.37/32',
+            '34.186.108.163/32',
+            '35.245.89.239/32',
+            '34.182.161.143/32',
+            '34.182.218.27/32',
+            '34.182.220.85/32',
+            '34.11.34.31/32',
+            '34.182.140.95/32',
+            '136.107.176.208/32',
+            '34.182.226.151/32',
+            '34.182.226.221/32',
+            '35.221.29.174/32',
+            '34.182.225.167/32'
+        ];
+        $this->log_json('SYSTEM', 'Anthropic IP ranges update failed - using fallback', 'system', 'log-default');
+    }
+
+    set_transient($cache_key, $ranges, DAY_IN_SECONDS);
     return $ranges;
 }
 
@@ -2606,7 +2584,7 @@ public function update_all_bot_ip_ranges($source = 'cron') {
     
     // Existing methods
     $this->get_facebook_ip_ranges();
-
+    $this->get_openai_ip_ranges();
     $this->get_anthropic_ip_ranges();
     $this->get_telegram_ip_ranges();
     $this->get_duckduckgo_ip_ranges();
@@ -2785,8 +2763,12 @@ private function get_asn_for_ip($ip) {
     $location = $this->get_geo_location($ip);
     
     if ($location && isset($location['asn']) && !empty($location['asn'])) {
+        $asn_raw = trim((string) $location['asn']);
+        $asn_raw = preg_replace('/^AS/i', '', $asn_raw);
+        $asn_raw = trim($asn_raw);
+
         $asn = [
-            'asn' => $location['asn'],
+            'asn' => $asn_raw,
             'as_name' => $location['as_name'] ?? 'unknown'
         ];
         set_transient($cache_key, $asn, DAY_IN_SECONDS);
@@ -4103,9 +4085,8 @@ if (!$cart_bot) {
         // Block social/hybrid bots on cart actions
         $social_hybrid_bots = ['facebook', 'whatsapp', 'linkedin', 'pinterest', 'twitter', 
                        'discord', 'slack', 'telegram', 'microsoftpreview', 'tiktok', 
-                       'anthropic', 'perplexity', 'gemini', 'google_ai', 
-                       'bytespider', 'mistral', 'grok', 'deepseek', 'qwen', 'metaai',
-                       'gptbot', 'chatgpt_user', 'oai_searchbot'];
+                       'openai', 'anthropic', 'perplexity', 'gemini', 'google_ai', 
+                       'bytespider', 'mistral', 'grok', 'deepseek', 'qwen', 'metaai', 'anthropic'];  
         
         if (in_array($cart_bot, $social_hybrid_bots)) {
             $this->log_json($ip, "BOT ABUSE: " . strtoupper($cart_bot) . " spoof - cart manipulation detected", 'spoof', 'log-spoof-attempt');
@@ -5835,27 +5816,14 @@ public function track_cart_item_quantity_update($cart_item_key, $quantity, $old_
         return;
     }
     
-    // ========== CHECK FOR BOTS ==========
+    // ========== CHECK FOR VERIFIED BOTS ==========
     $user_agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
     $cart_bot = $this->get_cart_interacting_bot($ip, $user_agent);
     
     if ($cart_bot) {
-        // Social/hybrid bots - block
-        $social_hybrid_bots = ['facebook', 'whatsapp', 'linkedin', 'pinterest', 'twitter', 
-                       'discord', 'slack', 'telegram', 'microsoftpreview', 'tiktok', 
-                       'anthropic', 'perplexity', 'gemini', 'google_ai', 
-                       'bytespider', 'mistral', 'grok', 'deepseek', 'qwen', 'metaai',
-                       'gptbot', 'chatgpt_user', 'oai_searchbot'];
-        
-        if (in_array($cart_bot, $social_hybrid_bots)) {
-            $this->log_json($ip, "BOT ABUSE: " . strtoupper($cart_bot) . " - cart update detected", 'spoof', 'log-spoof-attempt');
-            $this->block_ip($ip, "BOT ABUSE: " . strtoupper($cart_bot) . " cart update", $cart_bot, 'bot_abuse_detected', 'spoof_bot');
-            return;
-        }
-        
-        // Strict bots (Google, Bing) - allow
-        $this->log_bot_detection($ip, $cart_bot, $user_agent, 'detected_in_update');
-        return;
+        // Bot passed ALL verification (DNS, IP, ASN) - allow cart operations
+        $this->log_json($ip, "VERIFIED BOT: " . strtoupper($cart_bot) . " - cart update allowed", 'bot_detected', 'log-cart-bot');
+        return; // Allow cart update
     }
     
     // Skip if no change
